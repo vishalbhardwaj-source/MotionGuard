@@ -6,6 +6,7 @@ st.set_page_config(
     layout="wide",
 )
 
+from src.auth import render_login_gate, render_logout_sidebar_control
 from src.overview_page import render_project_overview_page
 from src.welcome_page import render_welcome_page
 from src.gemini_service import get_gemini_api_key
@@ -138,9 +139,13 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
+    render_logout_sidebar_control()
     st.caption("MotionGuard AI · Submission Ready · Operations Edition")
 
 # Check active portal view
+if not render_login_gate():
+    st.stop()
+
 active_view = st.session_state.get("active_view", "welcome")
 
 if active_view == "welcome":

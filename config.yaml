@@ -45,3 +45,6 @@ dispatch:
   default_phone: "+15550199000"
   auto_dispatch_critical_only: true
   gateway_mode: "SIMULATOR" # AUTO, TELEGRAM, TWILIO, SIMULATOR
+
+auth:
+  enabled: false # Disabled by default for hackathon/demo; set true (or MOTIONGUARD_AUTH_ENABLED=true) to require operator login

@@ -55,6 +55,9 @@ DEFAULTS = {
         "auto_dispatch_critical_only": True,
         "gateway_mode": "SIMULATOR",
     },
+    "auth": {
+        "enabled": False,
+    },
 }
 
 
