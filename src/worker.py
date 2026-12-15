@@ -10,6 +10,21 @@ from src.video_processor import track_video
 _EXECUTOR = ThreadPoolExecutor(max_workers=2)
 _JOBS = {}
 _JOBS_LOCK = threading.Lock()
+MAX_STORED_JOBS = 100
+
+
+def _evict_stale_jobs_locked():
+    """Evict oldest finished jobs when _JOBS exceeds MAX_STORED_JOBS."""
+    if len(_JOBS) < MAX_STORED_JOBS:
+        return
+    finished = [
+        (j.get("completed_at") or j.get("submitted_at", 0.0), jid)
+        for jid, j in _JOBS.items()
+        if j.get("status") in ("COMPLETED", "FAILED")
+    ]
+    finished.sort()
+    for _, jid in finished[: max(0, len(_JOBS) - MAX_STORED_JOBS + 1)]:
+        _JOBS.pop(jid, None)
 
 
 def submit_video_job(
@@ -29,6 +44,7 @@ def submit_video_job(
     job_id = f"JOB-{uuid4().hex[:8].upper()}"
 
     with _JOBS_LOCK:
+        _evict_stale_jobs_locked()
         _JOBS[job_id] = {
             "job_id": job_id,
             "status": "QUEUED",

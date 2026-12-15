@@ -1,10 +1,13 @@
 
 import json
+import logging
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from src.db import save_incident_to_db, update_incident_status_in_db
+
+logger = logging.getLogger(__name__)
 
 
 OUTPUT_DIR = Path("outputs")
@@ -73,8 +76,8 @@ def create_incident_report(
 
     try:
         save_incident_to_db(report)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to mirror incident %s to SQLite: %s", incident_id, exc)
 
     return report
 
@@ -150,7 +153,7 @@ def update_review_status(incident_id, new_status):
 
     try:
         update_incident_status_in_db(incident_id, new_status)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to update incident %s status in SQLite: %s", incident_id, exc)
 
     return found_report

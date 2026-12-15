@@ -1,10 +1,13 @@
 import datetime
 import json
+import logging
 import math
 import os
 import re
 from pathlib import Path
 import requests
+
+logger = logging.getLogger(__name__)
 
 # Per-camera dispatch cooldown cache (seconds)
 _DISPATCH_COOLDOWN_CACHE = {}
@@ -424,4 +427,9 @@ def log_sms_dispatch(dispatch_result, log_path=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
         file.write(json.dumps(dispatch_result) + "\n")
+    try:
+        from src.db import save_dispatch_to_db
+        save_dispatch_to_db(dispatch_result)
+    except Exception as exc:
+        logger.warning("Failed to persist dispatch to SQLite: %s", exc)
     return dispatch_result

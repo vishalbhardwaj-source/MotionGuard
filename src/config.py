@@ -1,5 +1,8 @@
+import logging
 import os
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 try:
     import yaml
@@ -119,7 +122,7 @@ def load_config(config_path=None):
                             config[section].update(values)
                         else:
                             config[section] = values
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load config from %s; using defaults: %s", path, exc)
 
     return config

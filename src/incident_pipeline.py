@@ -55,6 +55,7 @@ def run_automated_incident_pipeline(
     records = trajectory_records
     if not records:
         for candidate in (
+            OUTPUT_DIR / f"{video_file.stem}_trajectories.jsonl",
             OUTPUT_DIR / "uploaded_trajectories.jsonl",
             OUTPUT_DIR / "trajectories_trails_test.jsonl",
             Path("data/sample_trajectories.jsonl"),

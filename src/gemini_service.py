@@ -2,7 +2,7 @@
 Gemini Multimodal AI Incident Analyst & Forensic Reasoning Service for MotionGuard.
 
 Integrates:
-  - Google Gemini API (gemini-3.5-flash / gemini-3.8-flash)
+  - Google Gemini API (gemini-2.5-flash / gemini-2.0-flash)
   - Zero external HTTP dependencies (standard library urllib)
   - Image-space kinematic reasoning + Multimodal visual snapshot analysis
   - Built-in automatic fallback to deterministic offline forensic summaries
@@ -18,8 +18,8 @@ from typing import Dict, Any, Optional
 logger = logging.getLogger(__name__)
 
 # Primary and fallback Gemini models
-PRIMARY_MODEL = "gemini-3.5-flash"
-FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-latest"]
+PRIMARY_MODEL = "gemini-2.5-flash"
+FALLBACK_MODELS = ["gemini-2.0-flash", "gemini-flash-latest"]
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
