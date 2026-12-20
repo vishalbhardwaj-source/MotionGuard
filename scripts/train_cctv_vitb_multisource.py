@@ -196,10 +196,10 @@ def main() -> int:
     ra_dir = ROOT / "data" / "ucf_crime" / "Anomaly-Videos-Part-3" / "RoadAccidents"
     n_dir = ROOT / "data" / "ucf_crime" / "Normal_Videos_for_Event_Recognition"
     n_ra = n_norm = 0
-    for d, lbl, tag in [(ra_dir, 1, "ra"), (n_dir, 0, "norm")]:
+    for d, lbl, tag, cap_n in [(ra_dir, 1, "ra", 60), (n_dir, 0, "norm", 60)]:
         if not d.is_dir():
             continue
-        for vf in sorted(d.glob("*.mp4")):
+        for vf in sorted(d.glob("*.mp4"))[:cap_n]:
             frames = _sample_video_frames(vf, n_frames=4)
             if not frames:
                 continue
@@ -231,7 +231,10 @@ def main() -> int:
 
     # Compare (A) sherlockab-only vs (B) sherlockab + UCF-Crime RoadAccidents/Normal
     def fit_lr(X, y, c=0.01):
-        return make_pipeline(StandardScaler(), LogisticRegression(C=c, max_iter=1000, random_state=42)).fit(X, y)
+        return make_pipeline(
+            StandardScaler(),
+            LogisticRegression(C=c, class_weight="balanced", max_iter=1000, random_state=42),
+        ).fit(X, y)
 
     pc_s, pv_s = fit_lr(Xc_s, y_s), fit_lr(Xv_s, y_s)
     res_s = _eval_pavitemple(pav_items, pc_s, pv_s, "sherlockab_only (889 frames)")
@@ -241,6 +244,14 @@ def main() -> int:
     y_all = np.concatenate([y_s, y_u], axis=0) if len(y_u) else y_s
     pc_a, pv_a = fit_lr(Xc_all, y_all), fit_lr(Xv_all, y_all)
     res_a = _eval_pavitemple(pav_items, pc_a, pv_a, f"sherlockab + UCF-Crime ({len(y_all)} frames)")
+
+    # Save trained linear heads for zero-retrain inference
+    import joblib
+    models_dir = ROOT / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(pc_a, str(models_dir / "cctv_convnext_head.joblib"))
+    joblib.dump(pv_a, str(models_dir / "cctv_vitb_head.joblib"))
+    print(f"Saved trained CCTV heads -> {models_dir / 'cctv_convnext_head.joblib'}, {models_dir / 'cctv_vitb_head.joblib'}")
 
     # 4. Local MotionGuard fixtures with the multi-source model
     local = {}
