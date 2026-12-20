@@ -124,3 +124,40 @@ def test_upload_dataset_mocked(tmp_path):
         res = upload_dataset_for_adaption(csv_file, api_key="test_key")
         assert res["status"] == "UPLOADED"
         assert res["dataset_id"] == "ds_abc123"
+
+
+def test_generate_summary_rejects_kmh_hallucination():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="Vehicle was traveling at 95 km/h before impact.")
+            )
+        ]
+    )
+    event = {"event_id": "EVT-GUARD-1", "minimum_distance_px": 14.0}
+    risk = {"threat_score": 80, "threat_level": "HIGH"}
+
+    with patch("src.adaption_service._create_client", return_value=mock_client):
+        res = generate_adaption_triage_summary(event, risk, gateway_mode="LIVE", api_key="test_key")
+        assert res["status"] == "FALLBACK_UNVERIFIED"
+        assert "km/h" in res["error"]
+        assert "Offline Forensic Fallback" in res["triage_summary"]
+
+
+def test_generate_summary_rejects_ungrounded_number():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="Event shows 99.5 px separation and 0.85 IoU.")
+            )
+        ]
+    )
+    event = {"event_id": "EVT-GUARD-2", "minimum_distance_px": 14.0, "peak_bbox_iou": 0.12}
+    risk = {"threat_score": 70, "threat_level": "HIGH"}
+
+    with patch("src.adaption_service._create_client", return_value=mock_client):
+        res = generate_adaption_triage_summary(event, risk, gateway_mode="LIVE", api_key="test_key")
+        assert res["status"] == "FALLBACK_UNVERIFIED"
+        assert "99.5 px" in res["error"]

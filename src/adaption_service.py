@@ -15,8 +15,9 @@ import csv
 import json
 import logging
 import os
+import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +203,54 @@ def build_event_prompt(event: Dict[str, Any], risk_result: Dict[str, Any]) -> st
     )
 
 
+def _collect_allowed_numbers(event: Dict[str, Any], risk_result: Dict[str, Any]) -> List[float]:
+    """Gather all finite numeric values present in the event and risk dicts."""
+    allowed: List[float] = []
+    for src in (event, risk_result):
+        for val in src.values():
+            if isinstance(val, bool):
+                continue
+            if isinstance(val, (int, float)):
+                allowed.append(float(val))
+    return allowed
+
+
+def _verify_triage_summary(
+    summary: str,
+    event: Dict[str, Any],
+    risk_result: Dict[str, Any],
+    tol: float = 0.11,
+) -> Tuple[bool, Optional[str]]:
+    """
+    Verify LLM triage output against MotionGuard's honesty rules:
+      1. Never emit uncalibrated real-world speed units (km/h, kmh, mph, kph).
+      2. Every metric cited with px, px/s, IoU, or tau must match a telemetry value.
+    """
+    if re.search(r"\b(?:km/h|kmh|kph|mph)\b", summary, flags=re.IGNORECASE):
+        return False, "Output contained forbidden real-world speed unit (km/h or mph)."
+
+    allowed = _collect_allowed_numbers(event, risk_result)
+    if not allowed:
+        return True, None
+
+    patterns = [
+        r"(-?\d+(?:\.\d+)?)\s*px/s\b",
+        r"(-?\d+(?:\.\d+)?)\s*px\b",
+        r"\bIoU\s*[:=]?\s*(-?\d+(?:\.\d+)?)",
+        r"(-?\d+(?:\.\d+)?)\s*IoU\b",
+        r"\btau\)?\s*[:=]?\s*(?:of\s+)?(-?\d+(?:\.\d+)?)\s*s?\b",
+    ]
+    for pat in patterns:
+        for match in re.finditer(pat, summary, flags=re.IGNORECASE):
+            try:
+                num = float(match.group(1))
+            except ValueError:
+                continue
+            if not any(abs(num - ref) <= max(tol, 0.02 * abs(ref)) for ref in allowed):
+                return False, f"Output cited ungrounded telemetry value: {match.group(0)!r}"
+    return True, None
+
+
 def generate_adaption_triage_summary(
     event: Dict[str, Any],
     risk_result: Dict[str, Any],
@@ -270,6 +319,16 @@ def generate_adaption_triage_summary(
             )
             content = (completion.choices[0].message.content or "").strip()
             if content:
+                is_valid, reason = _verify_triage_summary(content, event, risk_result)
+                if not is_valid:
+                    logger.warning("Adaption output rejected by guardrail (%s): %s", candidate, reason)
+                    return {
+                        "status": "FALLBACK_UNVERIFIED",
+                        "provider": "ADAPTION_SIMULATOR",
+                        "model": candidate,
+                        "triage_summary": _build_offline_summary(event, risk_result),
+                        "error": reason,
+                    }
                 return {
                     "status": "SUCCESS",
                     "provider": "ADAPTION_LIVE",

@@ -222,12 +222,17 @@ def _train_and_evaluate(
     recall = tp / (tp + fn) if (tp + fn) else 0.0
     f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
 
-    # Clip-level aggregation (max episode probability per clip)
+    # Clip-level aggregation using TRUE clip labels from manifest (never silently relabel positives!)
+    true_clip_labels: Dict[str, int] = {}
+    for r in rows:
+        cid = r["clip_id"]
+        if cid not in true_clip_labels:
+            true_clip_labels[cid] = int(r.get("clip_label", r["label"]))
     clip_y: List[int] = []
     clip_prob: List[float] = []
-    for cid, lbl in unique_clips:
+    for cid, _lbl in unique_clips:
         mask = groups == cid
-        clip_y.append(lbl)
+        clip_y.append(true_clip_labels[cid])
         clip_prob.append(float(np.max(oof_probs[mask])))
     clip_y_arr = np.array(clip_y, dtype=int)
     clip_p_arr = np.array(clip_prob, dtype=float)
@@ -417,6 +422,7 @@ def main() -> int:
             ep_label = 1 if (best_pos_idx is not None and idx_ep == best_pos_idx) else 0
             row: Dict[str, Any] = {
                 "clip_id": item["clip_id"],
+                "clip_label": clip_label,
                 "event_id": ev.get("event_id", ""),
                 "timestamp_seconds": round(ts, 3),
                 "label": ep_label,
@@ -426,7 +432,7 @@ def main() -> int:
 
     out_csv = Path(args.output_csv)
     out_csv.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = ["clip_id", "event_id", "timestamp_seconds"] + FEATURE_NAMES + ["label"]
+    fieldnames = ["clip_id", "clip_label", "event_id", "timestamp_seconds"] + FEATURE_NAMES + ["label"]
     with out_csv.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
