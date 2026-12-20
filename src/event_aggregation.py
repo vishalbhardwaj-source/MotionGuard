@@ -56,6 +56,13 @@ def aggregate_interaction_events(findings, max_gap_seconds=0.5):
             ]
             min_ttc = min(valid_ttcs) if valid_ttcs else None
 
+            valid_optical_taus = [
+                item["optical_tau_ttc_seconds"]
+                for item in episode
+                if item.get("optical_tau_ttc_seconds") is not None
+            ]
+            min_optical_tau = min(valid_optical_taus) if valid_optical_taus else None
+
             valid_norm_dists = [
                 item["normalized_distance"]
                 for item in episode
@@ -103,6 +110,7 @@ def aggregate_interaction_events(findings, max_gap_seconds=0.5):
                     closest["timestamp_seconds"]
                 ),
                 "minimum_ttc_seconds": min_ttc,
+                "optical_tau_ttc_seconds": min_optical_tau,
                 "minimum_normalized_distance": min_norm_dist,
                 "peak_bbox_iou": peak_iou,
                 "post_impact_signals": all_signals,
