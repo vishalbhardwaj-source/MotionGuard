@@ -192,13 +192,15 @@ def _train_and_evaluate(
     params = {
         "objective": "binary",
         "metric": "binary_logloss",
-        "learning_rate": 0.05,
-        "num_leaves": 15,
-        "min_data_in_leaf": 5,
+        "learning_rate": 0.03,
+        "num_leaves": 3,
+        "min_data_in_leaf": 30,
+        "lambda_l2": 15.0,
         "feature_fraction": 0.9,
         "is_unbalance": True,
         "verbose": -1,
     }
+    num_boost_round = 200
 
     oof_probs = np.zeros(len(rows), dtype=float)
     for fold in range(n_folds):
@@ -208,7 +210,7 @@ def _train_and_evaluate(
         if tr_mask.sum() == 0 or val_mask.sum() == 0:
             continue
         dtrain = lgb.Dataset(X[tr_mask], label=y[tr_mask], feature_name=FEATURE_NAMES)
-        booster = lgb.train(params, dtrain, num_boost_round=120)
+        booster = lgb.train(params, dtrain, num_boost_round=num_boost_round)
         oof_probs[val_mask] = booster.predict(X[val_mask])
 
     preds = (oof_probs >= 0.5).astype(int)
@@ -251,7 +253,7 @@ def _train_and_evaluate(
 
     # Fit final model on all rows
     full_train = lgb.Dataset(X, label=y, feature_name=FEATURE_NAMES)
-    final_booster = lgb.train(params, full_train, num_boost_round=120)
+    final_booster = lgb.train(params, full_train, num_boost_round=num_boost_round)
     model_path.parent.mkdir(parents=True, exist_ok=True)
     final_booster.save_model(str(model_path))
 
