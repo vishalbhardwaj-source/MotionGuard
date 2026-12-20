@@ -227,15 +227,24 @@ def render_video_tab():
         with auto_col1:
             auto_dispatch_toggle = st.checkbox(
                 "📱 Automatically dispatch emergency alert upon detecting an accident",
-                value=True,
+                value=False,
                 key="auto_dispatch_main_toggle",
+                help="Keep disabled to route candidates to human review before external SMS/Telegram dispatch.",
             )
             has_tg_env = bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"))
-            gateway_options = [
-                "Telegram Instant Alert (Push directly to your phone)",
-                "Local Emergency Carrier Simulator (Instant local demo)",
-                "Twilio SMS Gateway",
-            ]
+            gateway_options = (
+                [
+                    "Telegram Instant Alert (Push directly to your phone)",
+                    "Local Emergency Carrier Simulator (Instant local demo)",
+                    "Twilio SMS Gateway",
+                ]
+                if has_tg_env
+                else [
+                    "Local Emergency Carrier Simulator (Instant local demo)",
+                    "Telegram Instant Alert (Push directly to your phone)",
+                    "Twilio SMS Gateway",
+                ]
+            )
             auto_gateway = st.selectbox(
                 "Emergency Alert Gateway",
                 gateway_options,

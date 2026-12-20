@@ -289,3 +289,36 @@ def test_prune_integration():
     assert summary["gateway"] == "PRUNE_SIMULATOR"
     assert "EVT-CRIT" in summary["triage_summary"]
     assert "px" in summary["triage_summary"]
+
+
+def test_resolution_normalized_risk_and_dispatch_eligibility():
+    from src.risk_engine import is_emergency_dispatch_eligible
+
+    ev_720p = {
+        "minimum_distance_px": 20.0,
+        "peak_closing_speed_px_per_second": 30.0,
+        "detection_count": 4,
+        "peak_confirmation_count": 3,
+        "peak_bbox_iou": 0.12,
+        "contact_frame_count": 3,
+        "duration_seconds": 0.2,
+        "frame_width": 1280,
+    }
+    ev_4k = {
+        **ev_720p,
+        "minimum_distance_px": 60.0,
+        "peak_closing_speed_px_per_second": 90.0,
+        "frame_width": 3840,
+    }
+
+    assert assess_event_risk(ev_720p)["threat_score"] == assess_event_risk(ev_4k)["threat_score"]
+    assert is_emergency_dispatch_eligible(ev_720p) is True
+    assert is_emergency_dispatch_eligible(ev_4k) is True
+
+
+def test_stream_source_detection():
+    from src.video_processor import _is_stream_source
+
+    assert _is_stream_source("rtsp://192.168.1.10:554/stream1") is True
+    assert _is_stream_source("rtsps://cam.example.com/live") is True
+    assert _is_stream_source("data/videos/normal.mp4") is False

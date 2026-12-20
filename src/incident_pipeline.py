@@ -115,7 +115,14 @@ def run_automated_incident_pipeline(
         max_ttc_seconds=k_cfg.get("max_ttc_seconds", 3.5),
         max_normalized_distance=k_cfg.get("max_normalized_distance", 1.8),
     )
-    events = aggregate_interaction_events(findings)
+    events = aggregate_interaction_events(findings)
+    try:
+        from src.video_processor import inspect_video as _inspect_vid
+        _vid_w = _inspect_vid(video_file).get("width", 1280) or 1280
+    except Exception:
+        _vid_w = 1280
+    for ev in events:
+        ev.setdefault("frame_width", _vid_w)
 
     # Check if any vehicle experienced a prolonged stationary hazard (>2s) or single-vehicle obstruction
     if not events:

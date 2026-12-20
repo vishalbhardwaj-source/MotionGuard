@@ -1,6 +1,20 @@
 import math
 
 
+def _resolution_scale_factor(event):
+    """Return width / 1280.0 when frame_width is available, else 1.0."""
+    if not isinstance(event, dict):
+        return 1.0
+    fw = event.get("frame_width")
+    try:
+        fw_val = float(fw)
+        if math.isfinite(fw_val) and fw_val > 0:
+            return fw_val / 1280.0
+    except (TypeError, ValueError):
+        pass
+    return 1.0
+
+
 def is_emergency_dispatch_eligible(event):
     """
     Unified canonical qualification rule for emergency responder live dispatch.
@@ -29,14 +43,18 @@ def is_emergency_dispatch_eligible(event):
     post_signals = event.get("post_impact_signals") or []
     min_dist = event.get("minimum_distance_px", float("inf"))
 
+    scale = _resolution_scale_factor(event)
+    norm_closing = closing / scale
+    norm_min_dist = min_dist / scale
+
     # Must have physical overlap persisting across multiple frames (IoU >= 0.05 across >= 2 frames)
     if contact_frames is not None:
         has_multi_frame_contact = contact_frames >= 2 and iou >= 0.05
     else:
         has_multi_frame_contact = (iou >= 0.05) and (det_count >= 2 and dur > 0.0)
 
-    # Must exhibit dynamic impact kinematics (high closing rate or post-impact halt)
-    has_kinetic_impact = closing >= 20.0 or ("SUDDEN_DECELERATION" in post_signals and min_dist <= 30.0)
+    # Must exhibit dynamic impact kinematics (high closing rate or post-impact halt, normalized to 1280px ref)
+    has_kinetic_impact = norm_closing >= 20.0 or ("SUDDEN_DECELERATION" in post_signals and norm_min_dist <= 30.0)
 
     return bool(has_multi_frame_contact and has_kinetic_impact)
 
@@ -510,6 +528,11 @@ def assess_event_risk(event):
     det_count = int(event.get("detection_count") or 0)
     conf_count = int(event.get("peak_confirmation_count") or 0)
 
+    # Normalize pixel metrics to 1280px reference width when frame_width is known
+    scale = _resolution_scale_factor(event)
+    scored_dist = dist / scale
+    scored_closing = closing / scale
+
     # 2. Monotonic composite image-space scoring derived strictly from constants
     d_min = IMAGE_SPACE_RISK_THRESHOLDS["distance_band_min_px"]
     d_max = IMAGE_SPACE_RISK_THRESHOLDS["distance_band_max_px"]
@@ -518,20 +541,20 @@ def assess_event_risk(event):
     s_max = IMAGE_SPACE_RISK_THRESHOLDS["speed_band_max_px_s"]
 
     # Distance component (0 to w_dist pts): smaller distance -> higher score
-    if dist <= d_min:
+    if scored_dist <= d_min:
         s_dist = w_dist
-    elif dist >= d_max:
+    elif scored_dist >= d_max:
         s_dist = 0.0
     else:
-        s_dist = w_dist * (1.0 - (dist - d_min) / (d_max - d_min))
+        s_dist = w_dist * (1.0 - (scored_dist - d_min) / (d_max - d_min))
 
     # Closing speed component (0 to w_speed pts): higher speed -> higher score
-    if closing >= s_max:
+    if scored_closing >= s_max:
         s_speed = w_speed
-    elif closing <= 0.0:
+    elif scored_closing <= 0.0:
         s_speed = 0.0
     else:
-        s_speed = w_speed * (closing / s_max)
+        s_speed = w_speed * (scored_closing / s_max)
 
     # Persistence & confirmation component (0 to weight_persistence pts)
     p_crit = IMAGE_SPACE_RISK_THRESHOLDS["persistence_tier_critical_pts"]

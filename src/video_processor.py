@@ -9,29 +9,37 @@ except ImportError:
     YOLO = None
 
 
+def _is_stream_source(video_path):
+    return isinstance(video_path, str) and video_path.strip().lower().startswith(
+        ("rtsp://", "rtsps://", "http://", "https://")
+    )
+
+
 def inspect_video(video_path):
-    path = Path(video_path)
+    is_stream = _is_stream_source(video_path)
+    source = str(video_path).strip() if is_stream else str(Path(video_path))
 
-    if not path.is_file():
-        raise FileNotFoundError(f"Video not found: {path}")
+    if not is_stream and not Path(video_path).is_file():
+        raise FileNotFoundError(f"Video not found: {video_path}")
 
-    cap = cv2.VideoCapture(str(path))
+    cap = cv2.VideoCapture(source)
 
     if not cap.isOpened():
-        raise ValueError(f"Could not open video: {path}")
+        raise ValueError(f"Could not open video: {source}")
 
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
         return {
-            "path": str(path),
+            "path": source,
+            "is_stream": is_stream,
             "fps": fps,
             "frame_count": frame_count,
             "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
             "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
             "duration_seconds": (
-                frame_count / fps if fps > 0 else None
+                frame_count / fps if fps > 0 and frame_count > 0 else None
             ),
         }
     finally:
@@ -208,6 +216,7 @@ def track_video(
     frame_skip=0,
     classes=(2, 3, 5, 7),
     tracker="bytetrack.yaml",
+    max_frames=None,
 ):
     """Track objects in a video and save an annotated MP4.
 
@@ -219,19 +228,20 @@ def track_video(
     import torch
 
     start_time = time.time()
-    input_path = Path(video_path)
+    is_stream = _is_stream_source(video_path)
+    source = str(video_path).strip() if is_stream else str(Path(video_path))
     output_file = Path(output_path)
 
-    if not input_path.is_file():
-        raise FileNotFoundError(f"Video not found: {input_path}")
+    if not is_stream and not Path(video_path).is_file():
+        raise FileNotFoundError(f"Video not found: {video_path}")
 
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
-    info = inspect_video(input_path)
+    info = inspect_video(source)
     total_frames = info["frame_count"]
     fps = info["fps"] if info["fps"] > 0 else 30.0
 
-    if total_frames <= 0:
+    if not is_stream and total_frames <= 0:
         raise ValueError("The video contains no readable frames.")
 
     if model is None:
@@ -240,7 +250,7 @@ def track_video(
     # Use GPU when available
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    cap = cv2.VideoCapture(str(input_path))
+    cap = cv2.VideoCapture(source)
 
     if not cap.isOpened():
         raise RuntimeError("Could not open input video.")
@@ -285,6 +295,8 @@ def track_video(
         target_classes = list(classes) if classes is not None else None
 
         while True:
+            if max_frames is not None and raw_frame_index >= max_frames:
+                break
             success, frame = cap.read()
             if not success:
                 break
