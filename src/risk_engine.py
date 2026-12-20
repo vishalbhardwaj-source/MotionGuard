@@ -59,6 +59,135 @@ def is_emergency_dispatch_eligible(event):
     return bool(has_multi_frame_contact and has_kinetic_impact)
 
 
+def evaluate_temporal_persistence(
+    scores,
+    threshold=0.5,
+    min_k=2,
+    window_n=3,
+    min_moving_avg=None,
+):
+    """
+    Evaluate whether a sequence of per-window/per-frame visual probabilities
+    shows sustained elevation (k-of-n rule) rather than a single-frame spike.
+
+    Args:
+        scores: Iterable of probability floats in [0, 1].
+        threshold: Per-window trigger threshold (default 0.5).
+        min_k: Minimum number of windows >= threshold inside a window_n span (default 2).
+        window_n: Sliding span length for k-of-n and moving average (default 3).
+        min_moving_avg: Optional required moving average over window_n (default None).
+
+    Returns:
+        dict with keys: persistent (bool), peak_score, mean_score, max_k_in_n, max_moving_avg.
+    """
+    clean = []
+    for s in (scores or []):
+        try:
+            v = float(s)
+            if math.isfinite(v):
+                clean.append(v)
+        except (TypeError, ValueError):
+            continue
+
+    if not clean:
+        return {
+            "persistent": False,
+            "peak_score": 0.0,
+            "mean_score": 0.0,
+            "max_k_in_n": 0,
+            "max_moving_avg": 0.0,
+        }
+
+    n = max(1, int(window_n))
+    k_req = max(1, int(min_k))
+    max_k = 0
+    max_avg = 0.0
+    hits_found = False
+
+    if len(clean) < n:
+        hits = sum(1 for v in clean if v >= threshold)
+        avg = sum(clean) / len(clean)
+        max_k = hits
+        max_avg = avg
+        hits_found = hits >= k_req and (min_moving_avg is None or avg >= min_moving_avg)
+    else:
+        for i in range(len(clean) - n + 1):
+            span = clean[i : i + n]
+            hits = sum(1 for v in span if v >= threshold)
+            avg = sum(span) / n
+            if hits > max_k:
+                max_k = hits
+            if avg > max_avg:
+                max_avg = avg
+            if hits >= k_req and (min_moving_avg is None or avg >= min_moving_avg):
+                hits_found = True
+
+    return {
+        "persistent": bool(hits_found),
+        "peak_score": round(max(clean), 4),
+        "mean_score": round(sum(clean) / len(clean), 4),
+        "max_k_in_n": int(max_k),
+        "max_moving_avg": round(max_avg, 4),
+    }
+
+
+def assess_fused_dispatch_and_rank(
+    event,
+    visual_scores=None,
+    visual_threshold=0.5,
+    min_k=2,
+    window_n=3,
+    min_moving_avg=None,
+):
+    """
+    Production fusion policy separating emergency dispatch from operator queue ranking:
+      - Emergency dispatch requires: Physics Gate AND sustained visual persistence
+        (when `visual_scores` are provided; otherwise falls back to Physics Gate alone).
+      - Queue rank score uses visual score alone when available so analysts review
+        the highest-risk candidates first.
+    """
+    physics_ok = is_emergency_dispatch_eligible(event)
+    if visual_scores is None:
+        return {
+            "physics_gate": physics_ok,
+            "visual_persistent": None,
+            "dispatch_eligible": physics_ok,
+            "queue_rank_score": 1.0 if physics_ok else 0.0,
+            "persistence": None,
+        }
+
+    persistence = evaluate_temporal_persistence(
+        visual_scores,
+        threshold=visual_threshold,
+        min_k=min_k,
+        window_n=window_n,
+        min_moving_avg=min_moving_avg,
+    )
+    return {
+        "physics_gate": physics_ok,
+        "visual_persistent": persistence["persistent"],
+        "dispatch_eligible": bool(physics_ok and persistence["persistent"]),
+        "queue_rank_score": persistence["max_moving_avg"],
+        "persistence": persistence,
+    }
+
+
+def rank_review_queue(events, visual_scores_by_id=None, **persistence_kwargs):
+    """
+    Sort candidate events descending by `queue_rank_score` for operator review.
+    Does not mutate input dicts.
+    """
+    scores_map = visual_scores_by_id or {}
+    ranked = []
+    for ev in (events or []):
+        ev_id = ev.get("event_id")
+        v_scores = scores_map.get(ev_id) if ev_id is not None else None
+        fusion = assess_fused_dispatch_and_rank(ev, visual_scores=v_scores, **persistence_kwargs)
+        ranked.append({**ev, "fusion_triage": fusion})
+    ranked.sort(key=lambda item: item["fusion_triage"]["queue_rank_score"], reverse=True)
+    return ranked
+
+
 def classify_severity(
     event_or_metrics=None,
     suspected_collision=False,
