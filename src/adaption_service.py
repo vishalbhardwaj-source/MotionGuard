@@ -25,12 +25,19 @@ FALLBACK_MODELS = ["qwen4-35b-a3b", "glm-5.3-flash", "deepseek-v4.1-flash-1017"]
 
 FORENSIC_SYSTEM_PROMPT = (
     "You are MotionGuard's forensic road-safety triage analyst. "
-    "Summarize the vehicle interaction strictly using the provided telemetry. "
-    "Rules: "
-    "(1) Never invent real-world speeds in km/h or mph from uncalibrated 2D monocular CCTV; "
-    "always report image-space units (px, px/s), optical scale-expansion TTC (tau in seconds), and bbox IoU. "
-    "(2) Keep the summary concise (3-5 sentences), objective, and suitable for an operator dossier. "
-    "(3) Distinguish automated heuristic flags from confirmed physical collisions."
+    "Output a concise, operator-scannable dossier block using this exact structure:\n"
+    "**Forensic Triage Summary: <EVENT_ID>**\n"
+    "* **Time/Zone:** <timestamp>s @ <zone>\n"
+    "* **Entities:** <vehicle classes>\n"
+    "* **Threat:** <THREAT_LEVEL> (Score: <score>)\n"
+    "* **Kinematics:** Min distance <px> | Peak closing speed <px/s> | Optical TTC (tau) <s>\n"
+    "* **Interaction:** <bbox IoU, contact frames, post-impact signals>\n"
+    "* **Assessment:** <1-2 objective sentences distinguishing collision vs occlusion/near-miss, "
+    "followed by: Note: Uncalibrated 2D monocular metrics require human operator verification before "
+    "confirming actual impact or estimating real-world speeds.>\n"
+    "* **Disposition:** <event_status>\n\n"
+    "Rules: Never invent real-world speeds in km/h or mph from uncalibrated 2D monocular CCTV. "
+    "Only cite values present in the provided telemetry; write N/A when missing."
 )
 
 
@@ -135,21 +142,39 @@ def _format_metric(val: Any, suffix: str = "") -> str:
 
 
 def _build_offline_summary(event: Dict[str, Any], risk_result: Dict[str, Any]) -> str:
-    """Deterministic offline forensic triage summary matching MotionGuard honesty rules."""
+    """Deterministic offline forensic triage summary matching MotionGuard's adapted dossier format."""
     event_id = event.get("event_id") or event.get("incident_id") or "EVT-UNKNOWN"
     score = risk_result.get("threat_score", event.get("threat_score", 0))
     level = risk_result.get("threat_level", event.get("threat_level", "LOW"))
+    ts = event.get("timestamp_seconds")
+    ts_str = f"{ts:.2f}s" if isinstance(ts, (int, float)) else (f"{ts}s" if ts else "N/A")
+    zone = event.get("zone") or "N/A"
+    classes = event.get("vehicle_classes") or event.get("vehicle_class")
+    if isinstance(classes, (list, tuple)):
+        entities = ", ".join(str(c).title() for c in classes) if classes else "N/A"
+    else:
+        entities = str(classes).title() if classes else "N/A"
     dist = _format_metric(event.get("minimum_distance_px"), " px")
     speed = _format_metric(event.get("peak_closing_speed_px_per_second"), " px/s")
     tau = _format_metric(event.get("optical_tau_ttc_seconds"), " s")
     iou = _format_metric(event.get("peak_bbox_iou"))
+    contact_frames = event.get("contact_frame_count")
+    contact_str = f" over {contact_frames} frames" if contact_frames is not None else ""
+    signals = event.get("post_impact_signals") or []
+    signals_str = ", ".join(signals) if signals else "no post-impact deceleration signals observed"
+    disposition = risk_result.get("event_status", event.get("event_status", "CANDIDATE_MONITORING"))
 
     return (
-        f"[Offline Forensic Fallback] Event {event_id} is scored {score}/100 ({level}). "
-        f"Image-space kinematics record minimum separation of {dist}, peak closing speed of {speed}, "
-        f"optical scale-expansion TTC (tau) of {tau}, and peak bounding-box IoU of {iou}. "
-        "Note: Uncalibrated 2D monocular metrics require human operator verification before confirming "
-        "physical collision or estimating real-world vehicle speeds."
+        f"**Forensic Triage Summary: {event_id}**\n\n"
+        f"* **Time/Zone:** {ts_str} @ {zone}\n"
+        f"* **Entities:** {entities}\n"
+        f"* **Threat:** {level} (Score: {score}/100)\n"
+        f"* **Kinematics:** Min distance {dist} | Peak closing speed {speed} | Optical TTC (tau) {tau}\n"
+        f"* **Interaction:** Peak bbox IoU {iou}{contact_str}; {signals_str}.\n"
+        "* **Assessment:** [Offline Forensic Fallback] Automated heuristic summary only. "
+        "Note: Uncalibrated 2D monocular metrics require human operator verification before "
+        "confirming physical collision or estimating real-world vehicle speeds.\n"
+        f"* **Disposition:** {disposition}"
     )
 
 
