@@ -58,6 +58,7 @@ DEFAULTS = {
     "auth": {
         "enabled": False,
     },
+    "cameras": {},
 }
 
 

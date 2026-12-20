@@ -122,7 +122,15 @@ def run_automated_incident_pipeline(
     except Exception:
         _vid_w = 1280
     for ev in events:
-        ev.setdefault("frame_width", _vid_w)
+        ev.setdefault("frame_width", _vid_w)
+        try:
+            from src.homography import load_camera_homography
+            from src.ml_classifier import predict_collision_probability
+            cam_id = cfg.get("dispatch", {}).get("default_camera_id", "CAM-01")
+            h_mat = load_camera_homography(cam_id, config=cfg)
+            ev["ml_triage"] = predict_collision_probability(ev, homography_matrix=h_mat)
+        except Exception:
+            pass
 
     # Check if any vehicle experienced a prolonged stationary hazard (>2s) or single-vehicle obstruction
     if not events:
