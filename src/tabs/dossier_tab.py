@@ -21,6 +21,7 @@ from src.video_processor import (
 )
 from src.alert_dispatcher import format_emergency_sms, dispatch_sms, log_sms_dispatch
 from src.incident_pipeline import run_automated_incident_pipeline
+from src.ml_classifier import predict_collision_probability
 from src.gemini_service import get_gemini_api_key, test_gemini_connection, generate_gemini_triage_analysis
 from src.ui_icons import get_svg_icon
 from src.ui_helpers import (
@@ -170,6 +171,20 @@ def render_dossier_tab():
         # Explainable Risk Breakdown in Authority Dossier
         dossier_risk = assess_event_risk(selected_event)
         render_explainable_risk_card(dossier_risk, title=f"Explainable Risk Breakdown · {event_id}")
+
+        # Trained LightGBM Triage Ranker Readout (Advisory only; hard safety gate remains deterministic)
+        ml_pred = selected_event.get("ml_triage") or predict_collision_probability(selected_event, threshold=0.69)
+        ml_prob = ml_pred.get("collision_probability", 0.0)
+        ml_mode = ml_pred.get("mode", "RULE_FALLBACK")
+        ml_label = "HIGH-RISK CANDIDATE" if ml_pred.get("predicted_collision") else "SUB-THRESHOLD"
+        m_c1, m_c2, m_c3 = st.columns(3)
+        m_c1.metric("ML Crash Probability", f"{ml_prob * 100:.1f}%")
+        m_c2.metric("Classifier Mode", ml_mode)
+        m_c3.metric("ML Triage Tier (@0.69)", ml_label)
+        st.caption(
+            "Advisory LightGBM triage score (trained on 400 Nexar clips, 5,592 episodes, 5-fold OOF AUC 0.7035). "
+            "Emergency dispatch remains governed by deterministic physical rules."
+        )
 
         # Gemini Multimodal AI Forensic Intelligence
         render_gemini_analysis_card(
