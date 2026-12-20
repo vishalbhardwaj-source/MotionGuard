@@ -9,20 +9,19 @@ def render_welcome_page():
     Adheres to Impeccable and UI/UX Pro Max guidelines.
     """
     # Top Status Bar
-    status_col1, status_col2 = st.columns([2, 1])
+    status_col1, status_col2 = st.columns([1.35, 1])
     with status_col1:
-        st.html(
-            f"""
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
-                <span style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px;">
-                    {get_svg_icon("shield", size=20, color="#38bdf8")}
-                </span>
-                <span style="font-size: 1.35rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">MotionGuard</span>
-                <span style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; font-family: 'JetBrains Mono', monospace;">
-                    v2.5 · Autonomous Edge AI
-                </span>
-            </div>
-            """
+        st.markdown(
+            f'<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">'
+            f'<span style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px;">'
+            f'{get_svg_icon("shield", size=20, color="#38bdf8")}'
+            f'</span>'
+            f'<span style="font-size: 1.35rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">MotionGuard</span>'
+            f'<span style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; font-family: \'JetBrains Mono\', monospace;">'
+            f'v2.5 · Autonomous Edge AI'
+            f'</span>'
+            f'</div>',
+            unsafe_allow_html=True,
         )
     with status_col2:
         top_btn1, top_btn2 = st.columns(2)
@@ -238,54 +237,38 @@ def render_welcome_page():
     launch_col1, launch_col2 = st.columns(2)
 
     with launch_col1:
-        st.html(
-            f"""
-            <div class="portal-card">
-                <div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px;">
-                            {get_svg_icon("shield-alert", size=20, color="#ef4444")}
-                        </span>
-                        <span style="background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #f87171; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; font-family: 'JetBrains Mono', monospace;">
-                            TACTICAL CONSOLE
-                        </span>
-                    </div>
-                    <h3 style="color: #ffffff; margin: 0 0 10px 0; font-size: 1.30rem; font-weight: 800;">
-                        Live Operations Workstation
-                    </h3>
-                    <p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin: 0 0 20px 0;">
-                        Experience the complete 6-tab interactive command center: quick-load verified highway collision footage, run the autonomous incident pipeline, review optical tau (τ) kinematics, dispatch live Telegram alerts with photographic evidence, and generate PDF dossiers.
-                    </p>
-                </div>
-            </div>
-            """
+        st.markdown(
+            f'<div class="portal-card"><div>'
+            f'<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">'
+            f'<span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px;">'
+            f'{get_svg_icon("shield-alert", size=20, color="#ef4444")}'
+            f'</span>'
+            f'<span style="background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #f87171; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; font-family: \'JetBrains Mono\', monospace;">'
+            f'TACTICAL CONSOLE</span></div>'
+            f'<h3 style="color: #ffffff; margin: 0 0 10px 0; font-size: 1.30rem; font-weight: 800;">Live Operations Workstation</h3>'
+            f'<p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin: 0 0 20px 0;">'
+            f'Experience the complete 6-tab interactive command center: quick-load verified highway collision footage, run the autonomous incident pipeline, review optical tau (τ) kinematics, dispatch live Telegram alerts with photographic evidence, and generate PDF dossiers.'
+            f'</p></div></div>',
+            unsafe_allow_html=True,
         )
         if st.button("Enter Live Operations Workstation →", type="primary", use_container_width=True, key="w_launch_workstation"):
             st.session_state["active_view"] = "workstation"
             st.rerun()
 
     with launch_col2:
-        st.html(
-            f"""
-            <div class="portal-card">
-                <div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px;">
-                            {get_svg_icon("layers", size=20, color="#38bdf8")}
-                        </span>
-                        <span style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; font-family: 'JetBrains Mono', monospace;">
-                            SPECIFICATION
-                        </span>
-                    </div>
-                    <h3 style="color: #ffffff; margin: 0 0 10px 0; font-size: 1.30rem; font-weight: 800;">
-                        System Architecture & Physics
-                    </h3>
-                    <p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin: 0 0 20px 0;">
-                        Examine the mathematical derivation of Lee's Optical-Tau (τ) Time-To-Collision, scale-normalized distance (d<sub>norm</sub>), polygon geofencing rules, empirical confusion matrix evaluation, and zero-dependency Prune AI Gateway integration.
-                    </p>
-                </div>
-            </div>
-            """
+        st.markdown(
+            f'<div class="portal-card"><div>'
+            f'<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">'
+            f'<span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px;">'
+            f'{get_svg_icon("layers", size=20, color="#38bdf8")}'
+            f'</span>'
+            f'<span style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; font-family: \'JetBrains Mono\', monospace;">'
+            f'SPECIFICATION</span></div>'
+            f'<h3 style="color: #ffffff; margin: 0 0 10px 0; font-size: 1.30rem; font-weight: 800;">System Architecture & Physics</h3>'
+            f'<p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin: 0 0 20px 0;">'
+            f'Examine the mathematical derivation of Lee\'s Optical-Tau (τ) Time-To-Collision, scale-normalized distance (d<sub>norm</sub>), polygon geofencing rules, empirical confusion matrix evaluation, and zero-dependency Prune AI Gateway integration.'
+            f'</p></div></div>',
+            unsafe_allow_html=True,
         )
         if st.button("Explore System Architecture & Math →", use_container_width=True, key="w_launch_overview"):
             st.session_state["active_view"] = "overview"

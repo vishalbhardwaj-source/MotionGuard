@@ -122,4 +122,5 @@ def get_svg_icon(name: str, size: int = 18, color: str = "currentColor", stroke_
             <line x1="12" y1="19" x2="20" y2="19"></line>
         </svg>""",
     }
-    return icons.get(name, icons["shield"])
+    svg = icons.get(name, icons["shield"])
+    return " ".join(svg.split())

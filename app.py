@@ -23,18 +23,17 @@ from src.tabs.dossier_tab import render_dossier_tab
 from src.tabs.calibration_tab import render_calibration_tab
 
 with st.sidebar:
-    st.html(
-        f"""
-        <div style="text-align: center; padding: 10px 0 16px 0;">
-            <div style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; margin-bottom: 8px;">
-                {get_svg_icon("shield", size=24, color="#38bdf8")}
-            </div>
-            <div style="font-size: 1.28rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">MotionGuard</div>
-            <div style="font-size: 0.70rem; color: #38bdf8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; font-family: 'JetBrains Mono', monospace; margin-top: 2px;">
-                Autonomous Edge AI · v2.5
-            </div>
-        </div>
-        """
+    st.markdown(
+        f'<div style="text-align: center; padding: 10px 0 16px 0;">'
+        f'<div style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; margin-bottom: 8px;">'
+        f'{get_svg_icon("shield", size=24, color="#38bdf8")}'
+        f'</div>'
+        f'<div style="font-size: 1.28rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">MotionGuard</div>'
+        f'<div style="font-size: 0.70rem; color: #38bdf8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; font-family: \'JetBrains Mono\', monospace; margin-top: 2px;">'
+        f'Autonomous Edge AI · v2.5'
+        f'</div>'
+        f'</div>',
+        unsafe_allow_html=True,
     )
 
     st.markdown("##### Portal Navigation")
