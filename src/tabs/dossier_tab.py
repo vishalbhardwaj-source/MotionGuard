@@ -29,7 +29,11 @@ from src.ui_helpers import (
     read_sms_log, load_model, read_reports, read_notification_log, read_review_log,
     record_review, record_notification, read_interaction_events, get_event_evidence_image,
 )
-from src.ui_components import render_explainable_risk_card, render_gemini_analysis_card
+from src.ui_components import (
+    render_adaption_analysis_card,
+    render_explainable_risk_card,
+    render_gemini_analysis_card,
+)
 
 
 def render_dossier_tab():
@@ -172,6 +176,13 @@ def render_dossier_tab():
             event=selected_event,
             risk_data=dossier_risk,
             evidence_image_path=evidence_img_path,
+            context_prefix="dossier",
+        )
+
+        # Adaption Labs Policy-Constrained Forensic Triage
+        render_adaption_analysis_card(
+            event=selected_event,
+            risk_data=dossier_risk,
             context_prefix="dossier",
         )
 

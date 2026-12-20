@@ -1,0 +1,332 @@
+"""
+Adaption Labs AI Integration Service for MotionGuard.
+
+Provides:
+  - Connectivity and model discovery via the official `adaption` Python SDK
+  - Policy-constrained forensic triage summaries via `client.chat.completions`
+    (enforcing uncalibrated 2D monocular honesty: px, px/s, optical tau, IoU)
+  - Automatic deterministic offline fallback when ADAPTION_API_KEY is unset
+    or when the SDK is unavailable
+  - Dataset row conversion & CSV export for Adaption Adaptive Data / AutoScientist
+    workflows (continuous learning from operator-reviewed incidents)
+"""
+
+import csv
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MODEL = "gemma-4-26b-a4b-it"
+FALLBACK_MODELS = ["qwen4-35b-a3b", "glm-5.3-flash", "deepseek-v4.1-flash-1017"]
+
+FORENSIC_SYSTEM_PROMPT = (
+    "You are MotionGuard's forensic road-safety triage analyst. "
+    "Summarize the vehicle interaction strictly using the provided telemetry. "
+    "Rules: "
+    "(1) Never invent real-world speeds in km/h or mph from uncalibrated 2D monocular CCTV; "
+    "always report image-space units (px, px/s), optical scale-expansion TTC (tau in seconds), and bbox IoU. "
+    "(2) Keep the summary concise (3-5 sentences), objective, and suitable for an operator dossier. "
+    "(3) Distinguish automated heuristic flags from confirmed physical collisions."
+)
+
+
+def load_env_file(dotenv_path: Optional[str] = None) -> None:
+    """Zero-dependency .env loader for environment variables."""
+    target_path = (
+        Path(dotenv_path)
+        if dotenv_path
+        else Path(__file__).resolve().parent.parent / ".env"
+    )
+    if not target_path.is_file():
+        cwd_env = Path(".env")
+        if cwd_env.is_file():
+            target_path = cwd_env
+        else:
+            return
+
+    try:
+        for line in target_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip("'\"")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except Exception as exc:
+        logger.debug("Could not parse .env file: %s", exc)
+
+
+load_env_file()
+
+
+def get_adaption_api_key() -> str:
+    """Retrieve Adaption Labs API key from ADAPTION_API_KEY environment variable."""
+    return os.environ.get("ADAPTION_API_KEY", "").strip()
+
+
+def _create_client(api_key: Optional[str] = None):
+    """Instantiate the official Adaption client lazily."""
+    key = (api_key if api_key is not None else get_adaption_api_key()).strip()
+    if not key:
+        raise ValueError("ADAPTION_API_KEY is not configured.")
+    from adaption import Adaption
+
+    return Adaption(api_key=key)
+
+
+def test_adaption_connection(api_key: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Verify connectivity and authentication with Adaption Labs API (read-only).
+    Returns a status dict: CONNECTED | UNCONFIGURED | SDK_MISSING | AUTH_ERROR | UNAVAILABLE.
+    """
+    key = (api_key if api_key is not None else get_adaption_api_key()).strip()
+    if not key:
+        return {
+            "status": "UNCONFIGURED",
+            "message": "No ADAPTION_API_KEY configured in environment or .env file.",
+            "models": [],
+        }
+
+    try:
+        client = _create_client(api_key=key)
+    except ImportError:
+        return {
+            "status": "SDK_MISSING",
+            "message": "The `adaption` Python package is not installed. Run: pip install adaption",
+            "models": [],
+        }
+
+    try:
+        res = client.models.list()
+        raw_items = res.data if hasattr(res, "data") else list(res)
+        model_ids = [getattr(m, "id", str(m)) for m in raw_items]
+        return {
+            "status": "CONNECTED",
+            "message": f"Connected to Adaption Labs ({len(model_ids)} models available).",
+            "models": model_ids,
+        }
+    except Exception as exc:
+        exc_name = type(exc).__name__
+        if "Auth" in exc_name or "Permission" in exc_name or "401" in str(exc) or "403" in str(exc):
+            return {
+                "status": "AUTH_ERROR",
+                "message": f"Authentication failed ({exc_name}). Verify ADAPTION_API_KEY.",
+                "models": [],
+            }
+        return {
+            "status": "UNAVAILABLE",
+            "message": f"Adaption Labs request failed ({exc_name}): {str(exc)[:180]}",
+            "models": [],
+        }
+
+
+def _format_metric(val: Any, suffix: str = "") -> str:
+    if val is None or val == "":
+        return "N/A"
+    if isinstance(val, (int, float)):
+        return f"{val:.2f}{suffix}"
+    return f"{val}{suffix}"
+
+
+def _build_offline_summary(event: Dict[str, Any], risk_result: Dict[str, Any]) -> str:
+    """Deterministic offline forensic triage summary matching MotionGuard honesty rules."""
+    event_id = event.get("event_id") or event.get("incident_id") or "EVT-UNKNOWN"
+    score = risk_result.get("threat_score", event.get("threat_score", 0))
+    level = risk_result.get("threat_level", event.get("threat_level", "LOW"))
+    dist = _format_metric(event.get("minimum_distance_px"), " px")
+    speed = _format_metric(event.get("peak_closing_speed_px_per_second"), " px/s")
+    tau = _format_metric(event.get("optical_tau_ttc_seconds"), " s")
+    iou = _format_metric(event.get("peak_bbox_iou"))
+
+    return (
+        f"[Offline Forensic Fallback] Event {event_id} is scored {score}/100 ({level}). "
+        f"Image-space kinematics record minimum separation of {dist}, peak closing speed of {speed}, "
+        f"optical scale-expansion TTC (tau) of {tau}, and peak bounding-box IoU of {iou}. "
+        "Note: Uncalibrated 2D monocular metrics require human operator verification before confirming "
+        "physical collision or estimating real-world vehicle speeds."
+    )
+
+
+def build_event_prompt(event: Dict[str, Any], risk_result: Dict[str, Any]) -> str:
+    """Build a structured, reproducible forensic prompt from an event and risk assessment."""
+    payload = {
+        "event_id": event.get("event_id") or event.get("incident_id") or "EVT-UNKNOWN",
+        "timestamp_seconds": event.get("timestamp_seconds"),
+        "vehicle_classes": event.get("vehicle_classes") or event.get("vehicle_class"),
+        "minimum_distance_px": event.get("minimum_distance_px"),
+        "peak_closing_speed_px_per_second": event.get("peak_closing_speed_px_per_second"),
+        "optical_tau_ttc_seconds": event.get("optical_tau_ttc_seconds"),
+        "peak_bbox_iou": event.get("peak_bbox_iou"),
+        "contact_frame_count": event.get("contact_frame_count"),
+        "post_impact_signals": event.get("post_impact_signals") or [],
+        "zone": event.get("zone"),
+        "threat_score": risk_result.get("threat_score", event.get("threat_score")),
+        "threat_level": risk_result.get("threat_level", event.get("threat_level")),
+        "event_status": risk_result.get("event_status", event.get("event_status")),
+        "reasons": risk_result.get("reasons") or event.get("reasons") or [],
+    }
+    return (
+        "Generate a concise forensic triage summary for this MotionGuard traffic surveillance event:\n"
+        + json.dumps(payload, indent=2, default=str)
+    )
+
+
+def generate_adaption_triage_summary(
+    event: Dict[str, Any],
+    risk_result: Dict[str, Any],
+    model: str = DEFAULT_MODEL,
+    gateway_mode: str = "AUTO",
+    api_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Generate a policy-constrained forensic triage summary using Adaption Labs.
+
+    Args:
+        event: Interaction or incident event dictionary.
+        risk_result: Output from assess_event_risk (or equivalent dict).
+        model: Adaption model ID (default: gemma-4-26b-a4b-it).
+        gateway_mode: 'AUTO', 'SIMULATOR', or 'LIVE'.
+        api_key: Optional override for ADAPTION_API_KEY.
+
+    Returns:
+        Dict with keys: status, provider, model, triage_summary, error (optional).
+    """
+    mode = (gateway_mode or "AUTO").upper()
+    key = (api_key if api_key is not None else get_adaption_api_key()).strip()
+
+    if mode == "SIMULATOR" or (mode == "AUTO" and not key):
+        return {
+            "status": "SIMULATED",
+            "provider": "ADAPTION_SIMULATOR",
+            "model": "offline-deterministic",
+            "triage_summary": _build_offline_summary(event, risk_result),
+        }
+
+    if mode == "LIVE" and not key:
+        return {
+            "status": "UNCONFIGURED",
+            "provider": "ADAPTION_LIVE",
+            "model": model,
+            "triage_summary": _build_offline_summary(event, risk_result),
+            "error": "ADAPTION_API_KEY is not configured.",
+        }
+
+    prompt = build_event_prompt(event, risk_result)
+    candidates = [model] + [m for m in FALLBACK_MODELS if m != model]
+    last_error = None
+
+    try:
+        client = _create_client(api_key=key)
+    except ImportError as exc:
+        return {
+            "status": "SDK_MISSING",
+            "provider": "ADAPTION_SIMULATOR",
+            "model": model,
+            "triage_summary": _build_offline_summary(event, risk_result),
+            "error": str(exc),
+        }
+
+    for candidate in candidates:
+        try:
+            completion = client.chat.completions.create(
+                model=candidate,
+                messages=[
+                    {"role": "system", "content": FORENSIC_SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.1,
+                max_tokens=300,
+            )
+            content = (completion.choices[0].message.content or "").strip()
+            if content:
+                return {
+                    "status": "SUCCESS",
+                    "provider": "ADAPTION_LIVE",
+                    "model": candidate,
+                    "triage_summary": content,
+                }
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+            logger.debug("Adaption completion failed for %s: %s", candidate, last_error)
+            continue
+
+    return {
+        "status": "FALLBACK",
+        "provider": "ADAPTION_SIMULATOR",
+        "model": model,
+        "triage_summary": _build_offline_summary(event, risk_result),
+        "error": last_error or "Empty completion response.",
+    }
+
+
+def build_forensic_training_row(
+    event: Dict[str, Any],
+    risk_result: Dict[str, Any],
+    reference_response: Optional[str] = None,
+    review_status: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> Dict[str, str]:
+    """
+    Convert a MotionGuard incident/event into a single Adaption dataset row
+    suitable for Adaptive Data refinement or AutoScientist fine-tuning.
+    """
+    event_id = str(event.get("event_id") or event.get("incident_id") or "EVT-UNKNOWN")
+    prompt = build_event_prompt(event, risk_result)
+    response = (reference_response or _build_offline_summary(event, risk_result)).strip()
+    return {
+        "event_id": event_id,
+        "threat_level": str(risk_result.get("threat_level", event.get("threat_level", "LOW"))),
+        "review_status": str(review_status or event.get("review_status") or "UNREVIEWED"),
+        "operator_notes": str(notes or event.get("notes") or "").strip(),
+        "prompt": prompt,
+        "response": response,
+    }
+
+
+def export_incidents_csv_for_adaption(
+    rows: Sequence[Dict[str, str]],
+    output_path: str | Path,
+) -> Path:
+    """Export formatted training rows to a UTF-8 CSV ready for Adaption upload."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "event_id",
+        "threat_level",
+        "review_status",
+        "operator_notes",
+        "prompt",
+        "response",
+    ]
+    with out.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row.get(k, "") for k in fieldnames})
+    return out
+
+
+def upload_dataset_for_adaption(
+    csv_path: str | Path,
+    api_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Upload a CSV dataset to Adaption Labs without launching a credit-consuming job.
+    """
+    path = Path(csv_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset file not found: {path}")
+
+    client = _create_client(api_key=api_key)
+    upload = client.datasets.upload_file(str(path))
+    return {
+        "dataset_id": getattr(upload, "dataset_id", None),
+        "status": "UPLOADED",
+        "file_path": str(path),
+    }

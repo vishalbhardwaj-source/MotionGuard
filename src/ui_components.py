@@ -1,4 +1,11 @@
+import html
 import streamlit as st
+from src.adaption_service import (
+    DEFAULT_MODEL as ADAPTION_DEFAULT_MODEL,
+    FALLBACK_MODELS as ADAPTION_FALLBACK_MODELS,
+    get_adaption_api_key,
+    generate_adaption_triage_summary,
+)
 from src.gemini_service import get_gemini_api_key, generate_gemini_triage_analysis
 from src.ui_icons import get_svg_icon
 
@@ -139,5 +146,93 @@ def render_gemini_analysis_card(event, risk_data, evidence_image_path=None, cont
             </div>
             """
         )
+
+
+def render_adaption_analysis_card(event, risk_data, context_prefix=""):
+    """Render Adaption Labs forensic triage summary card."""
+    event_id = event.get("event_id", "EVT-UNKNOWN")
+    cache_key = f"adaption_analysis_{context_prefix}_{event_id}"
+    cached = st.session_state.get(cache_key)
+
+    key_present = bool(get_adaption_api_key())
+    badge_status = "Adaption Labs Ready" if key_present else "Offline Fallback Mode"
+    badge_color = "#10b981" if key_present else "#f59e0b"
+
+    st.html(
+        f"""
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; margin-bottom: 6px;">
+            <span style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.95rem; color: #f8fafc;">
+                {get_svg_icon("cpu", size=16, color="#10b981")} Adaption Labs Specialized Forensic Triage
+            </span>
+            <span style="background: rgba(16, 185, 129, 0.12); color: {badge_color}; border: 1px solid {badge_color}; border-radius: 4px; padding: 2px 8px; font-size: 0.72rem; font-weight: 700; font-family: 'JetBrains Mono', monospace;">
+                {badge_status}
+            </span>
+        </div>
+        """
+    )
+
+    model_choices = [ADAPTION_DEFAULT_MODEL] + [
+        m for m in ADAPTION_FALLBACK_MODELS if m != ADAPTION_DEFAULT_MODEL
+    ]
+    col_model, col_btn = st.columns([2, 1])
+    with col_model:
+        selected_model = st.selectbox(
+            "Adaption model",
+            model_choices,
+            index=0,
+            key=f"adaption_model_{context_prefix}_{event_id}",
+            label_visibility="collapsed",
+        )
+    with col_btn:
+        btn_label = "Re-run Adaption Triage" if cached else "Run Adaption Triage"
+        run_analysis = st.button(
+            btn_label,
+            key=f"btn_adaption_{context_prefix}_{event_id}",
+            use_container_width=True,
+        )
+
+    if run_analysis:
+        with st.spinner(f"Querying Adaption Labs ({selected_model})..."):
+            result = generate_adaption_triage_summary(
+                event=event,
+                risk_result=risk_data,
+                model=selected_model,
+                gateway_mode="AUTO",
+            )
+            st.session_state[cache_key] = result
+            cached = result
+
+    if cached:
+        model = html.escape(str(cached.get("model", selected_model)))
+        summary = html.escape(str(cached.get("triage_summary", "")))
+        status = cached.get("status", "SIMULATED")
+        provider_badge = "Live Inference" if status == "SUCCESS" else "Offline Fallback"
+
+        st.html(
+            f"""
+            <div style="
+                border: 1px solid rgba(16, 185, 129, 0.35);
+                background: rgba(13, 19, 34, 0.90);
+                border-radius: 8px;
+                padding: 16px;
+                margin-top: 8px;
+                margin-bottom: 12px;
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+            ">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <span style="font-weight: 700; color: #34d399; font-size: 0.90rem; display: flex; align-items: center; gap: 6px;">
+                        {get_svg_icon("activity", size=15, color="#34d399")} Adaption Labs Policy-Constrained Triage
+                    </span>
+                    <span style="background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 4px; padding: 2px 8px; font-size: 0.72rem; font-weight: 600; font-family: 'JetBrains Mono', monospace;">
+                        {model} · {provider_badge}
+                    </span>
+                </div>
+                <div style="color: #f1f5f9; font-size: 0.88rem; line-height: 1.6; white-space: pre-wrap;">
+{summary}
+                </div>
+            </div>
+            """
+        )
+
 
 
